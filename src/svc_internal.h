@@ -147,7 +147,8 @@ struct svc_vc_xprt {
 	/**
 	 * Upper-layer WRITE: bytes of the current LAST_FRAG still on
 	 * the socket after header staging. Consumed by xdr_ioq_fill_payload
-	 * via readv, or drained after svc_request if unused.
+	 * via svc_vc_readv_body (TLS-aware), or drained after svc_request
+	 * if unused.
 	 */
 	uint32_t sx_body_remain;
 	/** Cap for staging UV when payload defer is enabled (0 = default). */

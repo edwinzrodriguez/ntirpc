@@ -258,8 +258,9 @@ bool xdr_ioq_has_payload_alloc(XDR *xdrs);
  * Fill WRITE payload into upper-layer pages (Phase 1).
  *
  * Calls @c payload_alloc for @p data_len bytes, copies any body already
- * buffered at @p start, then readvs any VC-deferred remainder from the
- * socket. Appends @c UIO_FLAG_UPPER UVs for deferred bytes so SETPOS past
+ * buffered at @p start, then reads any VC-deferred remainder from the
+ * socket via svc_vc_readv_body (TLS-aware). Appends @c UIO_FLAG_UPPER UVs
+ * for deferred bytes so SETPOS past
  * RNDUP(@p data_len) succeeds, then pulls any trailing deferred bytes
  * (compound ops after WRITE) into a FREE UV for continued decode. On
  * success, @p iov_out / @p cookie_out / @p release_out are owned by the

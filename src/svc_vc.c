@@ -102,7 +102,7 @@ static void svc_vc_override_ops(SVCXPRT *, SVCXPRT *);
 
 #define LAST_FRAG ((u_int32_t)(1 << 31))
 
-/* Max wait for deferred body readv (ms). Avoids mount hang on raced drain. */
+/* Max wait for deferred body read (ms). Avoids mount hang on raced drain. */
 #define SVC_VC_BODY_POLL_MS 30000
 
 /*
@@ -1376,7 +1376,8 @@ again:
 		/*
 		 * Upper-layer WRITE: for a large LAST_FRAG, stage only
 		 * hdr_stage_max into a FREE UV and leave the rest on the socket
-		 * as sx_body_remain for xdr_ioq_fill_payload to readv.
+		 * as sx_body_remain for xdr_ioq_fill_payload /
+		 * svc_vc_readv_body (TLS-aware).
 		 */
 		{
 			int32_t frag = xd->sx_fbtbc;
@@ -1809,6 +1810,48 @@ svc_vc_readv_body(SVCXPRT *xprt, struct iovec *iov, int iovcnt,
 
 	if (use_cnt == 0 || left != 0)
 		return -1;
+
+#ifdef USE_TLS
+	/*
+	 * Deferred body must go through the same decryption path as
+	 * svc_vc_recv. Raw readv on a TLS/kTLS xprt pulls ciphertext (or
+	 * races the SSL BIO), desyncs the RPC stream, and the next frag
+	 * header becomes garbage — hanging SSL_read on a huge length.
+	 */
+	if (xprt->xp_tls.tls_established) {
+		int j;
+
+		for (j = 0; j < use_cnt; j++) {
+			size_t got = 0;
+			char *base = use[j].iov_base;
+			size_t want = use[j].iov_len;
+
+			while (got < want) {
+				ssize_t n = svc_tls_recv(xprt, base + got,
+							 want - got,
+							 MSG_WAITALL);
+
+				if (n < 0) {
+					__warnx(TIRPC_DEBUG_FLAG_ERROR,
+						"%s: %p fd %d tls body recv failed remain %u want %zu got %zu",
+						__func__, xprt, xprt->xp_fd,
+						xd->sx_body_remain, nbytes,
+						total + got);
+					return -1;
+				}
+				if (n == 0) {
+					errno = ECONNRESET;
+					return -1;
+				}
+				got += (size_t)n;
+			}
+			total += got;
+		}
+
+		xd->sx_body_remain -= (uint32_t)total;
+		return (ssize_t)total;
+	}
+#endif /* USE_TLS */
 
 	while (total < nbytes) {
 		ssize_t n;

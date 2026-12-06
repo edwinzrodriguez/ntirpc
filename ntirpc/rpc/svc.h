@@ -940,10 +940,10 @@ svc_vc_ncreate(const int fd, const u_int sendsize, const u_int recvsize)
 /**
  * Enable header staging for upper-layer WRITE payload alloc.
  * Large LAST_FRAG bodies beyond @p hdr_stage_max stay on the socket as
- * sx_body_remain until xdr_ioq_fill_payload readvs them (including any
- * trailing compound bytes after the WRITE opaque). Leftover after a failed
- * decode is drained; a failed drain destroys the xprt. @p hdr_stage_max 0
- * selects the default (256KiB).
+ * sx_body_remain until xdr_ioq_fill_payload reads them via
+ * svc_vc_readv_body (including any trailing compound bytes after the WRITE
+ * opaque). Leftover after a failed decode is drained; a failed drain
+ * destroys the xprt. @p hdr_stage_max 0 selects the default (256KiB).
  *
  * Enable at TCP accept (before the first recv). Turning it on mid-request
  * after EPOLLIN was rearmed races a concurrent recv into body_remain and
@@ -955,8 +955,9 @@ void svc_vc_set_payload_defer(SVCXPRT *xprt, bool enable, u_int hdr_stage_max);
 uint32_t svc_vc_body_remain(SVCXPRT *xprt);
 
 /**
- * readv up to @p nbytes of deferred body into @p iov (starting at byte
- * @p iov_off within the iovec). Decrements sx_body_remain.
+ * Read up to @p nbytes of deferred body into @p iov (starting at byte
+ * @p iov_off within the iovec). Uses svc_tls_recv when the xprt has an
+ * established TLS session; otherwise readv. Decrements sx_body_remain.
  * @return bytes read, or -1 on error.
  */
 ssize_t svc_vc_readv_body(SVCXPRT *xprt, struct iovec *iov, int iovcnt,
